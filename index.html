@@ -1735,33 +1735,75 @@ try { tryStaff(localStorage.getItem('hollowStaff') || ''); } catch(e) {}
 if (save.skin === 'rgb' && solids.includes(grateSolid)){ save.skin = 'fur'; applySkin(); persist(); }  // owner only
 
 // ---------- start ----------
-$('flat').onclick = () => { startAudio(); playing = true; $('menu').hidden = true; $('menu').style.display = 'none'; respawn(); };
+$('flat').onclick = () => {
+  startAudio();
+  playing = true;
+  $('menu').hidden = true;
+  $('menu').style.display = 'none';
+  respawn();
+};
 (async () => {
   const b = $('vr'), why = $('why');
   let ok = false, reason = '';
-  if (!window.isSecureContext) reason = 'VR needs an https:// address. Upload this file to a web host and open that link in your headset.';
-  else if (!navigator.xr) reason = 'This browser has no WebXR. Open the page in your headset browser, such as Quest Browser.';
-  else {
+  if (!window.isSecureContext) {
+    reason = 'VR needs HTTPS. Open this game from your GitHub Pages link in Quest Browser.';
+  } else if (!navigator.xr) {
+    reason = 'WebXR is unavailable. Open the game directly in Meta Quest Browser, not a preview or embedded window.';
+  } else {
     try {
-      const slow = new Promise((_, no) => setTimeout(() => no(new Error('no answer')), 6000));
-      ok = await Promise.race([navigator.xr.isSessionSupported('immersive-vr'), slow]); if (!ok) reason = 'No VR headset found by this browser.'; }
-    catch(e) { reason = 'VR is blocked here (' + e.name + '). If this is a preview or embedded frame, open the page directly.'; }
+      ok = await navigator.xr.isSessionSupported('immersive-vr');
+      if (!ok) reason = 'This browser did not detect a VR headset. Open the page in Quest Browser.';
+    } catch (e) {
+      reason = 'VR check failed (' + (e.name || 'Error') + '). Open the game directly in Quest Browser.';
+    }
   }
-  // PLAY goes straight into VR on a headset, otherwise onto the screen.
+
   const play = $('play');
-  play.textContent = 'PLAY'; play.disabled = false;
-  play.onclick = () => ok ? b.onclick() : $('flat').onclick();
+  play.textContent = 'PLAY';
+  play.disabled = false;
+  play.onclick = () => ok ? b.click() : $('flat').onclick();
   $('flat').hidden = !ok;
-  if (!ok){ why.textContent = reason + ' PLAY will start on screen.'; return; }
-  b.textContent = 'Enter VR'; b.disabled = false;
+  if (!ok) {
+    b.hidden = true;
+    why.textContent = reason + ' PLAY will start on screen.';
+    return;
+  }
+
+  b.hidden = false;
+  b.textContent = 'ENTER VR';
+  b.disabled = false;
   b.onclick = async () => {
+    if (renderer.xr.isPresenting) return;
+    b.disabled = true;
+    why.textContent = 'Connecting to your headset…';
     try {
       startAudio();
-      const session = await navigator.xr.requestSession('immersive-vr', {requiredFeatures:['local-floor'], optionalFeatures:['hand-tracking']});
-      session.addEventListener('end', () => { playing = false; $('menu').style.display = 'flex'; });
+      // Require the broadly supported local space; request floor and hand features when available.
+      renderer.xr.setReferenceSpaceType('local-floor');
+      const session = await navigator.xr.requestSession('immersive-vr', {
+        requiredFeatures: ['local'],
+        optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking']
+      });
+      session.addEventListener('end', () => {
+        playing = false;
+        needSpawn = 0;
+        $('menu').hidden = false;
+        $('menu').style.display = 'flex';
+        b.disabled = false;
+        b.textContent = 'ENTER VR';
+      });
       await renderer.xr.setSession(session);
-      $('menu').style.display = 'none'; playing = true; needSpawn = 3;
-    } catch(e) { b.textContent = 'Retry VR'; why.textContent = 'Could not start VR: ' + e.name + '. ' + e.message; }
+      $('menu').hidden = true;
+      $('menu').style.display = 'none';
+      playing = true;
+      needSpawn = 3;
+      why.textContent = '';
+    } catch (e) {
+      b.disabled = false;
+      b.textContent = 'RETRY VR';
+      why.textContent = 'VR could not start (' + (e.name || 'Error') + '): ' +
+        (e.message || 'Check Quest Browser permissions and try again.');
+    }
   };
 })();
 
